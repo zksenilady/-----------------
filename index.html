@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="dark">
+    <meta name="theme-color" content="#0b1018">
+    <meta name="description" content="Планировщик задач с недельной сеткой и аналитикой.">
+    <title>Планировщик задач</title>
+    <link rel="stylesheet" href="style.css">
+    <script src="app.js" defer></script>
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="app-header" aria-label="Шапка приложения">
+        <div>
+          <p class="eyebrow">Финансовое планирование</p>
+          <h1>Планировщик задач</h1>
+        </div>
+        <nav class="header-actions" aria-label="Основные действия">
+          <label class="user-picker">
+            <span>Сотрудник</span>
+            <select id="employee-select" aria-label="Выбор сотрудника"></select>
+          </label>
+          <button class="button button-primary" type="button">Новая задача</button>
+        </nav>
+      </header>
+
+      <main class="app-main">
+        <section class="week-panel" aria-labelledby="week-title">
+          <button class="icon-button" type="button" aria-label="Предыдущая неделя" data-week-action="prev">
+            <span aria-hidden="true">‹</span>
+          </button>
+          <div class="week-summary">
+            <p class="eyebrow">Панель выбора недели</p>
+            <h2 id="week-title">Текущая неделя</h2>
+            <p class="week-range" id="week-range"></p>
+          </div>
+          <div class="week-actions">
+            <button class="button button-secondary" type="button" data-week-action="today">Текущая</button>
+          </div>
+          <button class="icon-button" type="button" aria-label="Следующая неделя" data-week-action="next">
+            <span aria-hidden="true">›</span>
+          </button>
+        </section>
+
+        <section class="content-grid" aria-label="Рабочая область">
+          <section class="days-grid" aria-label="Сетка на 7 дней">
+            <article class="day-column" aria-label="Понедельник">
+              <h3>Пн</h3>
+              <div class="empty-slot"></div>
+            </article>
+            <article class="day-column" aria-label="Вторник">
+              <h3>Вт</h3>
+              <div class="empty-slot"></div>
+            </article>
+            <article class="day-column" aria-label="Среда">
+              <h3>Ср</h3>
+              <div class="empty-slot"></div>
+            </article>
+            <article class="day-column" aria-label="Четверг">
+              <h3>Чт</h3>
+              <div class="empty-slot"></div>
+            </article>
+            <article class="day-column" aria-label="Пятница">
+              <h3>Пт</h3>
+              <div class="empty-slot"></div>
+            </article>
+            <article class="day-column" aria-label="Суббота">
+              <h3>Сб</h3>
+              <div class="empty-slot"></div>
+            </article>
+            <article class="day-column" aria-label="Воскресенье">
+              <h3>Вс</h3>
+              <div class="empty-slot"></div>
+            </article>
+          </section>
+
+          <aside class="analytics-panel" aria-labelledby="analytics-title">
+            <p class="eyebrow">Аналитика</p>
+            <h2 id="analytics-title">Показатели недели</h2>
+            <div class="metric-row">
+              <span>Задачи</span>
+              <strong>0</strong>
+            </div>
+            <div class="metric-row">
+              <span>Выполнено</span>
+              <strong>0%</strong>
+            </div>
+            <div class="metric-row">
+              <span>Фокус</span>
+              <strong>0 ч</strong>
+            </div>
+          </aside>
+        </section>
+      </main>
+    </div>
+
+    <div class="modal-root" id="modal-root" aria-live="polite" aria-label="Модальные окна"></div>
+  </body>
+</html>
