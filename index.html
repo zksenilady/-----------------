@@ -27,6 +27,15 @@
       </header>
 
       <main class="app-main">
+        <section class="planning-lock-banner" id="planning-lock-banner" hidden>
+          <div>
+            <p class="eyebrow">Планирование заблокировано</p>
+            <h2 id="planning-lock-title">Есть незакрытые задачи прошлой недели</h2>
+            <p id="planning-lock-text"></p>
+          </div>
+          <button class="button button-warning" type="button" id="go-previous-week-button">Перейти к прошлой неделе</button>
+        </section>
+
         <section class="week-panel" aria-labelledby="week-title">
           <button class="icon-button" type="button" aria-label="Предыдущая неделя" data-week-action="prev">
             <span aria-hidden="true">‹</span>

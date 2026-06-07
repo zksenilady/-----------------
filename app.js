@@ -171,6 +171,7 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   setPlannerData(loadResult.data);
+  updateOverdueTasks();
   bindControls();
   renderAppState(plannerData);
   root.dataset.appReady = "true";
@@ -349,6 +350,7 @@ function bindControls() {
 
   const employeeSelect = document.getElementById("employee-select");
   const newTaskButton = document.getElementById("new-task-button");
+  const goPreviousWeekButton = document.getElementById("go-previous-week-button");
 
   if (employeeSelect) {
     employeeSelect.addEventListener("change", () => {
@@ -360,13 +362,27 @@ function bindControls() {
       }
 
       appState.currentUserId = employeeSelect.value;
+      updateOverdueTasks();
       savePlannerData();
       renderAppState(plannerData);
     });
   }
 
   if (newTaskButton) {
-    newTaskButton.addEventListener("click", openTaskModal);
+    newTaskButton.addEventListener("click", () => {
+      if (!getPlanningLockInfo(plannerData).isLocked) {
+        openTaskModal();
+      }
+    });
+  }
+
+  if (goPreviousWeekButton) {
+    goPreviousWeekButton.addEventListener("click", () => {
+      appState.selectedWeekStart = addDaysIso(appState.selectedWeekStart, -7);
+      updateOverdueTasks();
+      savePlannerData();
+      renderAppState(plannerData);
+    });
   }
 
   document.querySelectorAll("[data-week-action]").forEach((button) => {
@@ -437,6 +453,7 @@ function updateSelectedWeek(action) {
   }
 
   appState.selectedWeekStart = getWeekStartIso(parseIsoDate(appState.selectedWeekStart));
+  updateOverdueTasks();
   savePlannerData();
   renderAppState(plannerData);
 }
@@ -452,6 +469,7 @@ function renderAppState(data) {
   renderEmployeeSelect(employeeSelect, data);
   renderDictionaries(data);
   renderWeekGrid(data);
+  renderPlanningLock(data);
 
   if (weekTitle) {
     weekTitle.textContent = "Выбранная неделя";
@@ -464,6 +482,47 @@ function renderAppState(data) {
   if (analyticsTitle && currentUser) {
     analyticsTitle.textContent = `Показатели: ${currentUser.name}`;
   }
+}
+
+function getPlanningLockInfo(data) {
+  const previousWeekStart = addDaysIso(data.appState.selectedWeekStart, -7);
+  const problemTasks = data.tasks.filter((task) => {
+    return task.userId === data.appState.currentUserId
+      && task.weekStart === previousWeekStart
+      && (task.status === "pending" || task.status === "overdue");
+  });
+
+  return {
+    isLocked: problemTasks.length > 0,
+    problemCount: problemTasks.length,
+    previousWeekStart
+  };
+}
+
+function renderPlanningLock(data) {
+  const banner = document.getElementById("planning-lock-banner");
+  const title = document.getElementById("planning-lock-title");
+  const text = document.getElementById("planning-lock-text");
+  const newTaskButton = document.getElementById("new-task-button");
+
+  if (!banner || !title || !text || !newTaskButton) {
+    return;
+  }
+
+  const lockInfo = getPlanningLockInfo(data);
+  document.body.classList.toggle("is-planning-locked", lockInfo.isLocked);
+  newTaskButton.disabled = lockInfo.isLocked;
+  banner.hidden = !lockInfo.isLocked;
+
+  if (!lockInfo.isLocked) {
+    title.textContent = "Есть незакрытые задачи прошлой недели";
+    text.textContent = "";
+    return;
+  }
+
+  const previousWeekEnd = addDaysIso(lockInfo.previousWeekStart, 6);
+  title.textContent = `Незакрытых задач: ${lockInfo.problemCount}`;
+  text.textContent = `Закройте pending/overdue задачи за ${formatRuDate(lockInfo.previousWeekStart)} - ${formatRuDate(previousWeekEnd)}, чтобы снова создавать новые задачи.`;
 }
 
 function renderWeekGrid(data) {
@@ -575,6 +634,14 @@ function createTaskCard(data, task) {
 
   if (task.status === "cancelled") {
     meta.append(createTaskPill("Отменена", "task-cancelled"));
+  }
+
+  if (task.status === "overdue") {
+    meta.append(createTaskPill("Просрочена", "task-overdue"));
+  }
+
+  if (task.status === "postponed") {
+    meta.append(createTaskPill("Перенесена", "task-postponed"));
   }
 
   card.append(title, meta);
@@ -882,6 +949,14 @@ function openTaskModal(taskId) {
   }
 
   if (isEditMode && (task.status === "pending" || task.status === "overdue")) {
+    const postponeButton = document.createElement("button");
+    postponeButton.className = "button button-warning";
+    postponeButton.type = "button";
+    postponeButton.textContent = "Перенести";
+    postponeButton.addEventListener("click", () => {
+      openPostponeTaskModal(task.id);
+    });
+
     const doneButton = document.createElement("button");
     doneButton.className = "button button-success";
     doneButton.type = "button";
@@ -898,7 +973,7 @@ function openTaskModal(taskId) {
       openCancelTaskModal(task.id);
     });
 
-    actions.append(cancelTaskButton, doneButton);
+    actions.append(postponeButton, cancelTaskButton, doneButton);
   }
 
   actions.append(cancelButton);
@@ -1442,6 +1517,193 @@ function cancelTask(taskId, rawReason, errorText) {
 
 function canCloseTask(task) {
   return task.status === "pending" || task.status === "overdue";
+}
+
+function openPostponeTaskModal(taskId) {
+  const task = plannerData.tasks.find((item) => item.id === taskId);
+  const modalRoot = document.getElementById("modal-root");
+
+  if (!task || !canCloseTask(task) || !modalRoot) {
+    return;
+  }
+
+  const today = getTodayIso();
+  const defaultDate = task.date >= today ? addDaysIso(task.date, 1) : today;
+
+  modalRoot.classList.add("is-open");
+  modalRoot.textContent = "";
+
+  const panel = document.createElement("section");
+  panel.className = "modal-panel";
+  panel.setAttribute("role", "dialog");
+  panel.setAttribute("aria-modal", "true");
+  panel.setAttribute("aria-labelledby", "postpone-task-title");
+
+  const title = document.createElement("h2");
+  title.id = "postpone-task-title";
+  title.textContent = "Перенести задачу";
+
+  const form = document.createElement("form");
+  form.className = "modal-form";
+  form.noValidate = true;
+
+  const dateInput = createInputField("Новая дата", "date", {
+    name: "postponeDate",
+    min: today,
+    value: defaultDate,
+    required: true
+  });
+
+  const errorText = document.createElement("p");
+  errorText.className = "form-error";
+  errorText.setAttribute("aria-live", "polite");
+
+  const actions = document.createElement("div");
+  actions.className = "modal-actions";
+
+  const backButton = document.createElement("button");
+  backButton.className = "button button-secondary";
+  backButton.type = "button";
+  backButton.textContent = "Назад";
+  backButton.addEventListener("click", () => {
+    openTaskModal(taskId);
+  });
+
+  const saveButton = document.createElement("button");
+  saveButton.className = "button button-warning";
+  saveButton.type = "submit";
+  saveButton.textContent = "Перенести";
+
+  actions.append(backButton, saveButton);
+  form.append(dateInput.field, errorText, actions);
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    postponeTask(taskId, dateInput.control.value, errorText);
+  });
+
+  panel.append(title, form);
+  modalRoot.append(panel);
+  dateInput.control.focus();
+}
+
+function postponeTask(taskId, newDate, errorText) {
+  const task = plannerData.tasks.find((item) => item.id === taskId);
+  const today = getTodayIso();
+
+  if (!task || !canCloseTask(task)) {
+    errorText.textContent = "Эту задачу нельзя перенести.";
+    return;
+  }
+
+  if (!isIsoDate(newDate)) {
+    errorText.textContent = "Выберите новую дату.";
+    return;
+  }
+
+  if (newDate < today) {
+    errorText.textContent = "Нельзя перенести задачу в прошлое.";
+    return;
+  }
+
+  const previousTask = { ...task };
+  const nextTaskId = createId("task");
+  const nextTask = {
+    ...task,
+    id: nextTaskId,
+    date: newDate,
+    weekStart: getWeekStartIso(parseIsoDate(newDate)),
+    status: "pending",
+    sourceTaskId: task.id,
+    postponedToTaskId: "",
+    actualHours: undefined,
+    cancelReason: "",
+    completedAt: "",
+    cancelledAt: "",
+    createdAt: new Date().toISOString(),
+    updatedAt: "",
+    history: [
+      createTaskHistoryEntry("created_from_postponed", {
+        sourceTaskId: {
+          from: "",
+          to: task.id
+        },
+        date: {
+          from: task.date,
+          to: newDate
+        }
+      })
+    ]
+  };
+
+  task.status = "postponed";
+  task.postponedToTaskId = nextTaskId;
+  task.history = Array.isArray(task.history) ? task.history : [];
+  task.history.push(createTaskHistoryEntry("postponed", {
+    status: {
+      from: previousTask.status,
+      to: "postponed"
+    },
+    postponedToTaskId: {
+      from: previousTask.postponedToTaskId,
+      to: nextTaskId
+    },
+    date: {
+      from: task.date,
+      to: newDate
+    }
+  }));
+
+  plannerData.tasks.push(nextTask);
+
+  if (!savePlannerData()) {
+    Object.assign(task, previousTask);
+    plannerData.tasks = plannerData.tasks.filter((item) => item.id !== nextTaskId);
+    errorText.textContent = "Не удалось сохранить перенос. Проверьте доступность localStorage.";
+    return;
+  }
+
+  renderAppState(plannerData);
+  closeModal();
+}
+
+function updateOverdueTasks() {
+  const today = getTodayIso();
+  const changedTasks = [];
+
+  plannerData.tasks.forEach((task) => {
+    if (task.status === "pending" && isIsoDate(task.date) && task.date < today) {
+      changedTasks.push({
+        task,
+        previousTask: { ...task }
+      });
+
+      task.status = "overdue";
+      task.history = Array.isArray(task.history) ? task.history : [];
+      task.history.push(createTaskHistoryEntry("overdue", {
+        status: {
+          from: "pending",
+          to: "overdue"
+        }
+      }));
+    }
+  });
+
+  if (!changedTasks.length) {
+    return true;
+  }
+
+  if (!savePlannerData()) {
+    changedTasks.forEach(({ task, previousTask }) => {
+      Object.assign(task, previousTask);
+    });
+    return false;
+  }
+
+  return true;
+}
+
+function getTodayIso() {
+  return toIsoDate(new Date());
 }
 
 function isDateInSelectedWeek(isoDate) {
