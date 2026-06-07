@@ -22,7 +22,7 @@
             <span>Сотрудник</span>
             <select id="employee-select" aria-label="Выбор сотрудника"></select>
           </label>
-          <button class="button button-primary" type="button">Новая задача</button>
+          <button class="button button-primary" type="button" id="new-task-button">Новая задача</button>
         </nav>
       </header>
 
@@ -45,36 +45,7 @@
         </section>
 
         <section class="content-grid" aria-label="Рабочая область">
-          <section class="days-grid" aria-label="Сетка на 7 дней">
-            <article class="day-column" aria-label="Понедельник">
-              <h3>Пн</h3>
-              <div class="empty-slot"></div>
-            </article>
-            <article class="day-column" aria-label="Вторник">
-              <h3>Вт</h3>
-              <div class="empty-slot"></div>
-            </article>
-            <article class="day-column" aria-label="Среда">
-              <h3>Ср</h3>
-              <div class="empty-slot"></div>
-            </article>
-            <article class="day-column" aria-label="Четверг">
-              <h3>Чт</h3>
-              <div class="empty-slot"></div>
-            </article>
-            <article class="day-column" aria-label="Пятница">
-              <h3>Пт</h3>
-              <div class="empty-slot"></div>
-            </article>
-            <article class="day-column" aria-label="Суббота">
-              <h3>Сб</h3>
-              <div class="empty-slot"></div>
-            </article>
-            <article class="day-column" aria-label="Воскресенье">
-              <h3>Вс</h3>
-              <div class="empty-slot"></div>
-            </article>
-          </section>
+          <section class="days-grid" id="days-grid" aria-label="Сетка на 7 дней"></section>
 
           <aside class="analytics-panel" aria-labelledby="analytics-title">
             <p class="eyebrow">Аналитика</p>
@@ -91,6 +62,32 @@
               <span>Фокус</span>
               <strong>0 ч</strong>
             </div>
+            <section class="directory-panel" aria-label="Справочники">
+              <div class="directory-header">
+                <h3>Справочники</h3>
+              </div>
+
+              <div class="directory-actions" aria-label="Добавление в справочники">
+                <button class="button button-secondary" type="button" data-directory-action="client">Клиент</button>
+                <button class="button button-secondary" type="button" data-directory-action="role">Роль</button>
+                <button class="button button-secondary" type="button" data-directory-action="taskType">Тип задачи</button>
+              </div>
+
+              <div class="directory-list" aria-labelledby="clients-title">
+                <h4 id="clients-title">Клиенты</h4>
+                <div id="clients-list"></div>
+              </div>
+
+              <div class="directory-list" aria-labelledby="roles-title">
+                <h4 id="roles-title">Роли</h4>
+                <div id="roles-list"></div>
+              </div>
+
+              <div class="directory-list" aria-labelledby="task-types-title">
+                <h4 id="task-types-title">Типы задач</h4>
+                <div id="task-types-list"></div>
+              </div>
+            </section>
           </aside>
         </section>
       </main>
