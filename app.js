@@ -390,10 +390,27 @@ function bindControls() {
 
     if (archiveButton) {
       archiveClient(archiveButton.dataset.archiveClient);
+      return;
+    }
+
+    const taskCard = event.target.closest("[data-task-id]");
+
+    if (taskCard) {
+      openTaskModal(taskCard.dataset.taskId);
     }
   });
 
   document.addEventListener("keydown", (event) => {
+    if (
+      (event.key === "Enter" || event.key === " ")
+      && event.target instanceof Element
+      && event.target.matches("[data-task-id]")
+    ) {
+      event.preventDefault();
+      openTaskModal(event.target.dataset.taskId);
+      return;
+    }
+
     if (event.key === "Escape") {
       closeModal();
     }
@@ -529,7 +546,11 @@ function createTaskCard(data, task) {
   const client = data.clients.find((item) => item.id === task.clientId);
   const taskType = data.taskTypes.find((item) => item.id === task.taskTypeId);
   const card = document.createElement("article");
-  card.className = "task-card";
+  card.className = `task-card task-card-${task.status || "pending"}`;
+  card.dataset.taskId = task.id;
+  card.tabIndex = 0;
+  card.setAttribute("role", "button");
+  card.setAttribute("aria-label", `Открыть задачу ${task.title}`);
   card.style.borderLeftColor = taskType && taskType.color ? taskType.color : "var(--accent)";
 
   const title = document.createElement("h4");
@@ -548,6 +569,14 @@ function createTaskCard(data, task) {
 
   meta.append(createTaskPill(`${formatHours(task.plannedHours)} ч`));
 
+  if (task.status === "done" && typeof task.actualHours === "number") {
+    meta.append(createTaskPill(`Факт ${formatHours(task.actualHours)} ч`, "task-done"));
+  }
+
+  if (task.status === "cancelled") {
+    meta.append(createTaskPill("Отменена", "task-cancelled"));
+  }
+
   card.append(title, meta);
 
   if (task.description) {
@@ -555,6 +584,13 @@ function createTaskCard(data, task) {
     description.className = "directory-item-meta";
     description.textContent = task.description;
     card.append(description);
+  }
+
+  if (task.cancelReason) {
+    const cancelReason = document.createElement("p");
+    cancelReason.className = "directory-item-meta";
+    cancelReason.textContent = `Причина: ${task.cancelReason}`;
+    card.append(cancelReason);
   }
 
   return card;
@@ -733,13 +769,16 @@ function openDictionaryModal(type) {
   nameInput.focus();
 }
 
-function openTaskModal() {
+function openTaskModal(taskId) {
   const modalRoot = document.getElementById("modal-root");
 
   if (!modalRoot || !plannerData) {
     return;
   }
 
+  const task = taskId ? plannerData.tasks.find((item) => item.id === taskId) : null;
+  const isEditMode = Boolean(task);
+  const isEditable = !isEditMode || task.status === "pending" || task.status === "overdue";
   const activeClients = getClientsForTaskCreation();
 
   modalRoot.classList.add("is-open");
@@ -753,7 +792,7 @@ function openTaskModal() {
 
   const title = document.createElement("h2");
   title.id = "task-modal-title";
-  title.textContent = "Новая задача";
+  title.textContent = isEditMode ? "Задача" : "Новая задача";
 
   const form = document.createElement("form");
   form.className = "modal-form";
@@ -762,6 +801,7 @@ function openTaskModal() {
   const taskTitleInput = createInputField("Название задачи", "text", {
     name: "title",
     maxLength: 120,
+    value: task ? task.title : "",
     required: true
   });
 
@@ -769,12 +809,13 @@ function openTaskModal() {
     name: "date",
     min: plannerData.appState.selectedWeekStart,
     max: addDaysIso(plannerData.appState.selectedWeekStart, 6),
-    value: plannerData.appState.selectedWeekStart,
+    value: task ? task.date : plannerData.appState.selectedWeekStart,
     required: true
   });
 
   const timeInput = createInputField("Время", "time", {
-    name: "time"
+    name: "time",
+    value: task ? task.time : ""
   });
 
   const hoursInput = createInputField("План, часов", "number", {
@@ -782,12 +823,34 @@ function openTaskModal() {
     min: "0.1",
     max: "24",
     step: "0.1",
+    value: task ? String(task.plannedHours) : "",
     required: true
   });
 
   const clientSelect = createSelectField("Клиент", "clientId", activeClients, "Нет активных клиентов");
   const taskTypeSelect = createSelectField("Тип задачи", "taskTypeId", plannerData.taskTypes, "Нет типов задач");
   const descriptionField = createTextareaField("Описание", "description");
+
+  if (task) {
+    ensureTaskClientOption(clientSelect.control, task.clientId);
+    clientSelect.control.value = task.clientId;
+    taskTypeSelect.control.value = task.taskTypeId;
+    descriptionField.control.value = task.description || "";
+  }
+
+  if (!isEditable) {
+    [
+      taskTitleInput.control,
+      clientSelect.control,
+      taskTypeSelect.control,
+      dateInput.control,
+      timeInput.control,
+      hoursInput.control,
+      descriptionField.control
+    ].forEach((control) => {
+      control.disabled = true;
+    });
+  }
 
   const errorText = document.createElement("p");
   errorText.className = "form-error";
@@ -799,15 +862,51 @@ function openTaskModal() {
   const cancelButton = document.createElement("button");
   cancelButton.className = "button button-secondary";
   cancelButton.type = "button";
-  cancelButton.textContent = "Отмена";
+  cancelButton.textContent = isEditable ? "Отмена" : "Закрыть";
   cancelButton.addEventListener("click", closeModal);
 
   const saveButton = document.createElement("button");
   saveButton.className = "button button-primary";
   saveButton.type = "submit";
-  saveButton.textContent = "Создать";
+  saveButton.textContent = isEditMode ? "Сохранить" : "Создать";
 
-  actions.append(cancelButton, saveButton);
+  if (isEditMode && task.status === "pending") {
+    const deleteButton = document.createElement("button");
+    deleteButton.className = "button button-danger";
+    deleteButton.type = "button";
+    deleteButton.textContent = "Удалить";
+    deleteButton.addEventListener("click", () => {
+      openDeleteTaskConfirmation(task.id);
+    });
+    actions.append(deleteButton);
+  }
+
+  if (isEditMode && (task.status === "pending" || task.status === "overdue")) {
+    const doneButton = document.createElement("button");
+    doneButton.className = "button button-success";
+    doneButton.type = "button";
+    doneButton.textContent = "Выполнить";
+    doneButton.addEventListener("click", () => {
+      openCompleteTaskModal(task.id);
+    });
+
+    const cancelTaskButton = document.createElement("button");
+    cancelTaskButton.className = "button button-secondary";
+    cancelTaskButton.type = "button";
+    cancelTaskButton.textContent = "Отменить задачу";
+    cancelTaskButton.addEventListener("click", () => {
+      openCancelTaskModal(task.id);
+    });
+
+    actions.append(cancelTaskButton, doneButton);
+  }
+
+  actions.append(cancelButton);
+
+  if (isEditable) {
+    actions.append(saveButton);
+  }
+
   form.append(
     taskTitleInput.field,
     clientSelect.field,
@@ -822,8 +921,13 @@ function openTaskModal() {
 
   form.addEventListener("submit", (event) => {
     event.preventDefault();
+    if (!isEditable) {
+      return;
+    }
+
     saveTask(
       {
+        id: task ? task.id : "",
         title: taskTitleInput.control.value,
         clientId: clientSelect.control.value,
         taskTypeId: taskTypeSelect.control.value,
@@ -838,7 +942,11 @@ function openTaskModal() {
 
   panel.append(title, form);
   modalRoot.append(panel);
-  taskTitleInput.control.focus();
+  if (isEditable) {
+    taskTitleInput.control.focus();
+  } else {
+    cancelButton.focus();
+  }
 }
 
 function createInputField(labelText, type, attributes) {
@@ -892,6 +1000,23 @@ function createSelectField(labelText, name, items, emptyText) {
   };
 }
 
+function ensureTaskClientOption(select, clientId) {
+  if (!clientId || Array.from(select.options).some((option) => option.value === clientId)) {
+    return;
+  }
+
+  const client = plannerData.clients.find((item) => item.id === clientId);
+
+  if (!client) {
+    return;
+  }
+
+  const option = document.createElement("option");
+  option.value = client.id;
+  option.textContent = client.status === "archived" ? `${client.name} (архив)` : client.name;
+  select.append(option);
+}
+
 function createTextareaField(labelText, name) {
   const field = document.createElement("label");
   field.className = "form-field";
@@ -909,6 +1034,9 @@ function createTextareaField(labelText, name) {
 }
 
 function saveTask(formData, errorText) {
+  const existingTask = formData.id
+    ? plannerData.tasks.find((task) => task.id === formData.id)
+    : null;
   const title = formData.title.trim();
   const description = formData.description.trim();
   const plannedHours = Number(formData.plannedHours);
@@ -918,7 +1046,10 @@ function saveTask(formData, errorText) {
     return;
   }
 
-  if (!getClientsForTaskCreation().some((client) => client.id === formData.clientId)) {
+  const clientAllowed = getClientsForTaskCreation().some((client) => client.id === formData.clientId)
+    || (existingTask && existingTask.clientId === formData.clientId);
+
+  if (!clientAllowed) {
     errorText.textContent = "Выберите активного клиента.";
     return;
   }
@@ -938,6 +1069,20 @@ function saveTask(formData, errorText) {
     return;
   }
 
+  if (existingTask) {
+    updateTask(existingTask, {
+      title,
+      description,
+      clientId: formData.clientId,
+      taskTypeId: formData.taskTypeId,
+      date: formData.date,
+      time: formData.time || "",
+      plannedHours,
+      weekStart: getWeekStartIso(parseIsoDate(formData.date))
+    }, errorText);
+    return;
+  }
+
   const nextTask = {
     id: createId("task"),
     title,
@@ -950,7 +1095,10 @@ function saveTask(formData, errorText) {
     plannedHours,
     weekStart: getWeekStartIso(parseIsoDate(formData.date)),
     status: "pending",
-    createdAt: new Date().toISOString()
+    createdAt: new Date().toISOString(),
+    history: [
+      createTaskHistoryEntry("created")
+    ]
   };
 
   plannerData.tasks.push(nextTask);
@@ -963,6 +1111,337 @@ function saveTask(formData, errorText) {
 
   renderAppState(plannerData);
   closeModal();
+}
+
+function updateTask(task, nextValues, errorText) {
+  if (task.status !== "pending" && task.status !== "overdue") {
+    errorText.textContent = "Эту задачу нельзя редактировать.";
+    return;
+  }
+
+  const previousTask = { ...task };
+  const changes = getTaskChanges(previousTask, nextValues);
+
+  if (!Object.keys(changes).length) {
+    closeModal();
+    return;
+  }
+
+  Object.assign(task, nextValues);
+  task.history = Array.isArray(task.history) ? task.history : [];
+  task.history.push(createTaskHistoryEntry("updated", changes));
+  task.updatedAt = new Date().toISOString();
+
+  if (!savePlannerData()) {
+    Object.assign(task, previousTask);
+    errorText.textContent = "Не удалось сохранить изменения. Проверьте доступность localStorage.";
+    return;
+  }
+
+  renderAppState(plannerData);
+  closeModal();
+}
+
+function getTaskChanges(previousTask, nextValues) {
+  return Object.keys(nextValues).reduce((changes, key) => {
+    if (previousTask[key] !== nextValues[key]) {
+      changes[key] = {
+        from: previousTask[key],
+        to: nextValues[key]
+      };
+    }
+
+    return changes;
+  }, {});
+}
+
+function createTaskHistoryEntry(type, changes) {
+  return {
+    date: new Date().toISOString(),
+    userId: plannerData.appState.currentUserId,
+    type,
+    changes: changes || {}
+  };
+}
+
+function openDeleteTaskConfirmation(taskId) {
+  const task = plannerData.tasks.find((item) => item.id === taskId);
+  const modalRoot = document.getElementById("modal-root");
+
+  if (!task || task.status !== "pending" || !modalRoot) {
+    return;
+  }
+
+  modalRoot.classList.add("is-open");
+  modalRoot.textContent = "";
+
+  const panel = document.createElement("section");
+  panel.className = "modal-panel";
+  panel.setAttribute("role", "alertdialog");
+  panel.setAttribute("aria-modal", "true");
+  panel.setAttribute("aria-labelledby", "delete-task-title");
+
+  const title = document.createElement("h2");
+  title.id = "delete-task-title";
+  title.textContent = "Удалить задачу?";
+
+  const text = document.createElement("p");
+  text.className = "modal-copy";
+  text.textContent = "После подтверждения задача полностью исчезнет из хранилища.";
+
+  const actions = document.createElement("div");
+  actions.className = "modal-actions";
+
+  const cancelButton = document.createElement("button");
+  cancelButton.className = "button button-secondary";
+  cancelButton.type = "button";
+  cancelButton.textContent = "Отмена";
+  cancelButton.addEventListener("click", () => {
+    openTaskModal(taskId);
+  });
+
+  const deleteButton = document.createElement("button");
+  deleteButton.className = "button button-danger";
+  deleteButton.type = "button";
+  deleteButton.textContent = "Удалить";
+  deleteButton.addEventListener("click", () => {
+    deletePendingTask(taskId);
+  });
+
+  actions.append(cancelButton, deleteButton);
+  panel.append(title, text, actions);
+  modalRoot.append(panel);
+  deleteButton.focus();
+}
+
+function deletePendingTask(taskId) {
+  const taskIndex = plannerData.tasks.findIndex((task) => task.id === taskId && task.status === "pending");
+
+  if (taskIndex === -1) {
+    return;
+  }
+
+  const removedTask = plannerData.tasks[taskIndex];
+  removedTask.history = Array.isArray(removedTask.history) ? removedTask.history : [];
+  removedTask.history.push(createTaskHistoryEntry("deleted"));
+  plannerData.tasks.splice(taskIndex, 1);
+
+  if (!savePlannerData()) {
+    plannerData.tasks.splice(taskIndex, 0, removedTask);
+    return;
+  }
+
+  renderAppState(plannerData);
+  closeModal();
+}
+
+function openCompleteTaskModal(taskId) {
+  const task = plannerData.tasks.find((item) => item.id === taskId);
+  const modalRoot = document.getElementById("modal-root");
+
+  if (!task || !canCloseTask(task) || !modalRoot) {
+    return;
+  }
+
+  modalRoot.classList.add("is-open");
+  modalRoot.textContent = "";
+
+  const panel = document.createElement("section");
+  panel.className = "modal-panel";
+  panel.setAttribute("role", "dialog");
+  panel.setAttribute("aria-modal", "true");
+  panel.setAttribute("aria-labelledby", "complete-task-title");
+
+  const title = document.createElement("h2");
+  title.id = "complete-task-title";
+  title.textContent = "Выполнить задачу";
+
+  const form = document.createElement("form");
+  form.className = "modal-form";
+  form.noValidate = true;
+
+  const hoursInput = createInputField("Фактическое время, часов", "number", {
+    name: "actualHours",
+    min: "0.1",
+    max: "24",
+    step: "0.1",
+    required: true
+  });
+
+  const errorText = document.createElement("p");
+  errorText.className = "form-error";
+  errorText.setAttribute("aria-live", "polite");
+
+  const actions = document.createElement("div");
+  actions.className = "modal-actions";
+
+  const backButton = document.createElement("button");
+  backButton.className = "button button-secondary";
+  backButton.type = "button";
+  backButton.textContent = "Назад";
+  backButton.addEventListener("click", () => {
+    openTaskModal(taskId);
+  });
+
+  const saveButton = document.createElement("button");
+  saveButton.className = "button button-success";
+  saveButton.type = "submit";
+  saveButton.textContent = "Выполнить";
+
+  actions.append(backButton, saveButton);
+  form.append(hoursInput.field, errorText, actions);
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    completeTask(taskId, hoursInput.control.value, errorText);
+  });
+
+  panel.append(title, form);
+  modalRoot.append(panel);
+  hoursInput.control.focus();
+}
+
+function completeTask(taskId, rawActualHours, errorText) {
+  const task = plannerData.tasks.find((item) => item.id === taskId);
+  const actualHours = Number(rawActualHours);
+
+  if (!task || !canCloseTask(task)) {
+    errorText.textContent = "Эту задачу уже нельзя выполнить.";
+    return;
+  }
+
+  if (!rawActualHours || !Number.isFinite(actualHours) || actualHours < 0.1 || actualHours > 24) {
+    errorText.textContent = "Фактическое время должно быть от 0.1 до 24 часов.";
+    return;
+  }
+
+  const previousTask = { ...task };
+  task.status = "done";
+  task.actualHours = actualHours;
+  task.completedAt = new Date().toISOString();
+  task.history = Array.isArray(task.history) ? task.history : [];
+  task.history.push(createTaskHistoryEntry("done", {
+    status: {
+      from: previousTask.status,
+      to: "done"
+    },
+    actualHours: {
+      from: previousTask.actualHours,
+      to: actualHours
+    }
+  }));
+
+  if (!savePlannerData()) {
+    Object.assign(task, previousTask);
+    errorText.textContent = "Не удалось сохранить выполнение. Проверьте доступность localStorage.";
+    return;
+  }
+
+  renderAppState(plannerData);
+  closeModal();
+}
+
+function openCancelTaskModal(taskId) {
+  const task = plannerData.tasks.find((item) => item.id === taskId);
+  const modalRoot = document.getElementById("modal-root");
+
+  if (!task || !canCloseTask(task) || !modalRoot) {
+    return;
+  }
+
+  modalRoot.classList.add("is-open");
+  modalRoot.textContent = "";
+
+  const panel = document.createElement("section");
+  panel.className = "modal-panel";
+  panel.setAttribute("role", "dialog");
+  panel.setAttribute("aria-modal", "true");
+  panel.setAttribute("aria-labelledby", "cancel-task-title");
+
+  const title = document.createElement("h2");
+  title.id = "cancel-task-title";
+  title.textContent = "Отменить задачу";
+
+  const form = document.createElement("form");
+  form.className = "modal-form";
+  form.noValidate = true;
+
+  const reasonField = createTextareaField("Причина отмены", "cancelReason");
+  reasonField.control.required = true;
+
+  const errorText = document.createElement("p");
+  errorText.className = "form-error";
+  errorText.setAttribute("aria-live", "polite");
+
+  const actions = document.createElement("div");
+  actions.className = "modal-actions";
+
+  const backButton = document.createElement("button");
+  backButton.className = "button button-secondary";
+  backButton.type = "button";
+  backButton.textContent = "Назад";
+  backButton.addEventListener("click", () => {
+    openTaskModal(taskId);
+  });
+
+  const saveButton = document.createElement("button");
+  saveButton.className = "button button-danger";
+  saveButton.type = "submit";
+  saveButton.textContent = "Отменить";
+
+  actions.append(backButton, saveButton);
+  form.append(reasonField.field, errorText, actions);
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    cancelTask(taskId, reasonField.control.value, errorText);
+  });
+
+  panel.append(title, form);
+  modalRoot.append(panel);
+  reasonField.control.focus();
+}
+
+function cancelTask(taskId, rawReason, errorText) {
+  const task = plannerData.tasks.find((item) => item.id === taskId);
+  const reason = rawReason.trim();
+
+  if (!task || !canCloseTask(task)) {
+    errorText.textContent = "Эту задачу уже нельзя отменить.";
+    return;
+  }
+
+  if (!reason) {
+    errorText.textContent = "Укажите причину отмены.";
+    return;
+  }
+
+  const previousTask = { ...task };
+  task.status = "cancelled";
+  task.cancelReason = reason;
+  task.cancelledAt = new Date().toISOString();
+  task.history = Array.isArray(task.history) ? task.history : [];
+  task.history.push(createTaskHistoryEntry("cancelled", {
+    status: {
+      from: previousTask.status,
+      to: "cancelled"
+    },
+    cancelReason: {
+      from: previousTask.cancelReason,
+      to: reason
+    }
+  }));
+
+  if (!savePlannerData()) {
+    Object.assign(task, previousTask);
+    errorText.textContent = "Не удалось сохранить отмену. Проверьте доступность localStorage.";
+    return;
+  }
+
+  renderAppState(plannerData);
+  closeModal();
+}
+
+function canCloseTask(task) {
+  return task.status === "pending" || task.status === "overdue";
 }
 
 function isDateInSelectedWeek(isoDate) {
